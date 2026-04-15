@@ -70,11 +70,6 @@ CAGCCompressor::~CAGCCompressor()
     else if (working_mode == working_mode_t::appending)
         close_compression(1);
 
-    if (zstd_dctx_for_fallback)
-    {
-        ZSTD_freeDCtx(zstd_dctx_for_fallback);
-        zstd_dctx_for_fallback = nullptr;
-    }
 }
 
 // *******************************************************************************************
@@ -382,7 +377,6 @@ void CAGCCompressor::appending_init()
 // *******************************************************************************************
 void CAGCCompressor::add_fallback_kmers(vector<uint64_t>::iterator first, vector<uint64_t>::iterator last)
 {
-    lock_guard<mutex> lck(mtx_fallback_map);
 
     vector<pair<uint64_t, uint64_t>> empty_vec;
 
@@ -394,7 +388,6 @@ void CAGCCompressor::add_fallback_kmers(vector<uint64_t>::iterator first, vector
 // *******************************************************************************************
 void CAGCCompressor::add_fallback_mapping(uint64_t splitter1, uint64_t splitter2, vector<pair<uint64_t, bool>>& cand_fallback_kmers)
 {
-    lock_guard<mutex> lck(mtx_fallback_map);
 
     pair<uint64_t, uint64_t> sp_pair_dir{ splitter1, splitter2 };
     pair<uint64_t, uint64_t> sp_pair_rc{ splitter2, splitter1 };
@@ -412,7 +405,6 @@ void CAGCCompressor::add_fallback_mapping(uint64_t splitter1, uint64_t splitter2
 // *******************************************************************************************
 void CAGCCompressor::add_fallback_mapping(uint64_t splitter1, uint64_t splitter2, uint64_t kmer, bool is_dir_oriented)
 {
-//    lock_guard<mutex> lck(mtx_fallback_map);
 
     pair<uint64_t, uint64_t> sp_pair_dir{ splitter1, splitter2 };
     pair<uint64_t, uint64_t> sp_pair_rc{ splitter2, splitter1 };
@@ -1289,8 +1281,8 @@ pair_segment_desc_t CAGCCompressor::add_segment(const string& sample_name, const
 
         if (fallback_filter)       // Try fallback minimizers procedure
         {
-//            tie(pk, store_rc) = find_cand_segment_using_fallback_minimizers(segment, 2);
-            tie(pk, store_rc) = find_cand_segment_using_fallback_minimizers(segment, 1);
+//            tie(pk, store_rc) = find_cand_segment_using_fallback_minimizers(segment, 2, zstd_dctx);
+            tie(pk, store_rc) = find_cand_segment_using_fallback_minimizers(segment, 1, zstd_dctx);
 //            tie(pk, store_rc) = find_cand_segment_using_fallback_minimizers(segment, (uint64_t) (segment.size() * fallback_frac * 0.2));
 
             if(pk != pk_empty && store_rc)
@@ -1324,7 +1316,7 @@ pair_segment_desc_t CAGCCompressor::add_segment(const string& sample_name, const
             auto pk_alt = pk;
             bool store_rc_alt = false;
 
-            tie(pk_alt, store_rc_alt) = find_cand_segment_using_fallback_minimizers(segment, 5);
+            tie(pk_alt, store_rc_alt) = find_cand_segment_using_fallback_minimizers(segment, 5, zstd_dctx);
 //            tie(pk_alt, store_rc_alt) = find_cand_segment_using_fallback_minimizers(segment, (uint64_t)(segment.size() * fallback_frac * 0.1));
 
             if (pk_alt != pk_empty)
@@ -1349,7 +1341,7 @@ pair_segment_desc_t CAGCCompressor::add_segment(const string& sample_name, const
             auto pk_alt = pk;
             bool store_dir_alt = false;
 
-            tie(pk_alt, store_dir_alt) = find_cand_segment_using_fallback_minimizers(segment_rc, 5);
+            tie(pk_alt, store_dir_alt) = find_cand_segment_using_fallback_minimizers(segment_rc, 5, zstd_dctx);
 //            tie(pk_alt, store_dir_alt) = find_cand_segment_using_fallback_minimizers(segment_rc, (uint64_t)(segment.size() * fallback_frac * 0.1));
 
             if (pk_alt != pk_empty)
@@ -1463,7 +1455,7 @@ pair_segment_desc_t CAGCCompressor::add_segment(const string& sample_name, const
         pair<uint64_t, uint64_t> pk_fb;
         bool store_rc_fb;
 
-        tie(pk_fb, store_rc_fb) = find_cand_segment_using_fallback_minimizers(segment, 2);
+        tie(pk_fb, store_rc_fb) = find_cand_segment_using_fallback_minimizers(segment, 2, zstd_dctx);
 //        tie(pk_fb, store_rc_fb) = find_cand_segment_using_fallback_minimizers(segment, (uint64_t)(segment.size() * fallback_frac * 0.05));
 
         if (pk_fb != pk_empty)
@@ -1809,15 +1801,12 @@ pair<pair<uint64_t, uint64_t>, bool> CAGCCompressor::find_cand_segment_with_one_
 
 // #define DEBUG_CANDIDATES
 // *******************************************************************************************
-pair<pair<uint64_t, uint64_t>, bool> CAGCCompressor::find_cand_segment_using_fallback_minimizers(contig_t& segment, uint64_t max_val)
+pair<pair<uint64_t, uint64_t>, bool> CAGCCompressor::find_cand_segment_using_fallback_minimizers(contig_t& segment, uint64_t max_val, ZSTD_DCtx* zstd_dctx)
 {
     const size_t max_num_to_estimate = 10;
     const bool short_segments = segment_size <= 10000;
 
-    lock_guard<mutex> lck(mtx_fallback_map);            
         
-    if (!zstd_dctx_for_fallback)
-        zstd_dctx_for_fallback = ZSTD_createDCtx();
 
     CKmer kmer(kmer_length, kmer_mode_t::canonical);
 
@@ -1916,7 +1905,7 @@ pair<pair<uint64_t, uint64_t>, bool> CAGCCompressor::find_cand_segment_using_fal
                 break;
             }
 
-            es = v_segments[p->second]->estimate(is_seg_rc ? segment_rc : segment, best_es, zstd_dctx_for_fallback);
+            es = v_segments[p->second]->estimate(is_seg_rc ? segment_rc : segment, best_es, zstd_dctx);
             seg_id = p->second;
         }
 

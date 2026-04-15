@@ -629,7 +629,6 @@ class CAGCCompressor : public CAGCBasic
 	unordered_map<uint64_t, vector<uint64_t>, MurMur64Hash> map_segments_terminators;			// shared_mutex (seg_map_mtx)
 	vector<shared_ptr<CSegment>> v_segments;													// shared_mutex to vector (seg_vec_mtx) + internal mutexes in stored objects
 
-	mutex mtx_fallback_map;
 	kmer_filter_t fallback_filter;
 	double fallback_frac = 0.0;
 	vector<vector<array<uint64_t, 4>>> vv_fallback_minimizers;
@@ -665,7 +664,7 @@ class CAGCCompressor : public CAGCBasic
 
 	vector<ZSTD_CCtx*> v_cctx;
 	vector<ZSTD_DCtx*> v_dctx;
-	ZSTD_DCtx* zstd_dctx_for_fallback = nullptr;
+
 
 	bool compress_contig(contig_processing_stage_t contig_processing_stage, string sample_name, string id, contig_t& contig, 
 		ZSTD_CCtx* zstd_cctx, ZSTD_DCtx* zstd_dctx, uint32_t thread_id, my_barrier &bar);
@@ -676,7 +675,7 @@ class CAGCCompressor : public CAGCBasic
 
 	pair<pair<uint64_t, uint64_t>, bool> find_cand_segment_with_one_splitter(CKmer kmer, contig_t& segment_dir, contig_t& segment_rc, ZSTD_DCtx* zstd_dctx, my_barrier& bar);
 	pair<uint64_t, uint32_t> find_cand_segment_with_missing_middle_splitter(CKmer kmer_front, CKmer kmer_back, contig_t& segment_dir, contig_t& segment_rc, ZSTD_DCtx* zstd_dctx, my_barrier& bar);
-	pair<pair<uint64_t, uint64_t>, bool> find_cand_segment_using_fallback_minimizers(contig_t& segment, uint64_t max_val);
+	pair<pair<uint64_t, uint64_t>, bool> find_cand_segment_using_fallback_minimizers(contig_t& segment, uint64_t max_val, ZSTD_DCtx* zstd_dctx);
 
 	contig_t get_part(const contig_t& contig, uint64_t pos, uint64_t len);
 	void preprocess_raw_contig(contig_t& ctg);
